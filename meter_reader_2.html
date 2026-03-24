@@ -1,0 +1,1155 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>電錶度數辨識系統</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Share+Tech+Mono&family=Orbitron:wght@700;900&display=swap');
+
+:root {
+  --bg: #0a0f0a;
+  --surface: #111811;
+  --card: #151d15;
+  --border: #1e2e1e;
+  --border2: #2a3d2a;
+  --green: #39ff6e;
+  --green-dim: #1a7a35;
+  --green-glow: rgba(57,255,110,0.15);
+  --amber: #ffb827;
+  --red: #ff4545;
+  --text: #d4ecd4;
+  --muted: #4a6b4a;
+  --lcd: #0d1a0d;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Noto Sans TC', sans-serif;
+  min-height: 100vh;
+  padding: 32px 20px 60px;
+  position: relative;
+  overflow-x: hidden;
+}
+
+/* Grid background */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(57,255,110,0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(57,255,110,0.03) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+body::after {
+  content: '';
+  position: fixed;
+  bottom: -100px; left: -100px;
+  width: 500px; height: 500px;
+  background: radial-gradient(circle, rgba(57,255,110,0.05) 0%, transparent 70%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.wrap {
+  max-width: 900px;
+  margin: 0 auto;
+  position: relative;
+  z-index: 1;
+}
+
+/* Header */
+header {
+  margin-bottom: 40px;
+  border-left: 3px solid var(--green);
+  padding-left: 20px;
+}
+
+.sys-label {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  color: var(--green-dim);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+h1 {
+  font-family: 'Orbitron', sans-serif;
+  font-size: clamp(1.5rem, 4vw, 2.4rem);
+  font-weight: 900;
+  color: var(--green);
+  letter-spacing: 0.05em;
+  text-shadow: 0 0 30px rgba(57,255,110,0.4);
+  line-height: 1.1;
+}
+
+h1 small {
+  display: block;
+  font-size: 0.4em;
+  color: var(--muted);
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  margin-top: 4px;
+}
+
+/* API Key */
+.config-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--green-dim);
+  padding: 18px 20px;
+  margin-bottom: 20px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.config-label {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+
+.config-input {
+  flex: 1;
+  min-width: 220px;
+  background: var(--lcd);
+  border: 1px solid var(--border2);
+  color: var(--green);
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 13px;
+  padding: 9px 14px;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.config-input:focus {
+  border-color: var(--green-dim);
+  box-shadow: 0 0 0 2px rgba(57,255,110,0.08);
+}
+.config-input::placeholder { color: var(--muted); }
+
+/* Upload Zone */
+.upload-zone {
+  border: 1px dashed var(--border2);
+  background: var(--surface);
+  padding: 48px 24px;
+  text-align: center;
+  cursor: pointer;
+  position: relative;
+  transition: all 0.2s;
+  margin-bottom: 20px;
+}
+.upload-zone:hover, .upload-zone.over {
+  border-color: var(--green-dim);
+  background: var(--green-glow);
+}
+.upload-zone input {
+  position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0;
+}
+.upload-icon {
+  font-size: 40px;
+  margin-bottom: 12px;
+  display: block;
+  filter: grayscale(0.3);
+}
+.upload-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+.upload-hint {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.08em;
+}
+
+/* Cards Grid */
+.cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.meter-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.2s;
+}
+
+.meter-card.processing { border-color: var(--amber); }
+.meter-card.done { border-color: var(--green-dim); }
+.meter-card.error { border-color: var(--red); }
+
+.meter-card img {
+  width: 100%;
+  aspect-ratio: 3/4;
+  object-fit: cover;
+  display: block;
+  opacity: 0.85;
+}
+
+.card-overlay {
+  padding: 10px 12px;
+  background: var(--lcd);
+}
+
+.card-location {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--amber);
+  letter-spacing: 0.1em;
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-reading {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 20px;
+  font-weight: 900;
+  color: var(--green);
+  letter-spacing: 0.05em;
+  text-shadow: 0 0 12px rgba(57,255,110,0.5);
+  min-height: 28px;
+}
+
+.card-reading.pending { color: var(--muted); font-size: 12px; padding-top: 6px; }
+.card-reading.err { color: var(--red); font-size: 11px; padding-top: 4px; }
+
+.card-status {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 4px;
+  letter-spacing: 0.05em;
+}
+.card-status.ok { color: var(--green-dim); }
+.card-status.proc { color: var(--amber); }
+.card-status.fail { color: var(--red); }
+
+.card-remove {
+  position: absolute;
+  top: 6px; right: 6px;
+  background: rgba(0,0,0,0.7);
+  border: none;
+  color: var(--muted);
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  cursor: pointer;
+  font-size: 14px;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.15s;
+}
+.card-remove:hover { background: var(--red); color: #fff; }
+
+/* Progress */
+.progress-row {
+  display: none;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.progress-track {
+  flex: 1;
+  height: 4px;
+  background: var(--border);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  background: var(--green);
+  width: 0%;
+  transition: width 0.3s;
+  box-shadow: 0 0 8px var(--green);
+}
+.progress-text {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  color: var(--green-dim);
+  white-space: nowrap;
+}
+
+/* Actions */
+.actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 32px;
+}
+
+.btn {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  padding: 12px 22px;
+  border: none;
+  cursor: pointer;
+  text-transform: uppercase;
+  transition: all 0.15s;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.btn-primary {
+  background: var(--green);
+  color: #000;
+}
+.btn-primary:hover:not(:disabled) {
+  background: #fff;
+  box-shadow: 0 0 20px rgba(57,255,110,0.4);
+}
+.btn-primary:disabled { opacity: 0.25; cursor: not-allowed; }
+
+.btn-export {
+  background: transparent;
+  color: var(--amber);
+  border: 1px solid var(--amber);
+}
+.btn-export:hover:not(:disabled) {
+  background: rgba(255,184,39,0.1);
+  box-shadow: 0 0 16px rgba(255,184,39,0.2);
+}
+.btn-export:disabled { opacity: 0.25; cursor: not-allowed; }
+
+.btn-clear {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border2);
+}
+.btn-clear:hover { color: var(--red); border-color: var(--red); }
+
+/* Results table */
+.results-wrap {
+  display: none;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.section-title {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+
+.section-line {
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+thead th {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--green-dim);
+  border-bottom: 1px solid var(--green-dim);
+  padding: 8px 14px;
+  text-align: left;
+}
+
+tbody td {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  vertical-align: middle;
+}
+
+tbody tr:hover td { background: rgba(57,255,110,0.02); }
+
+.td-location {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--amber);
+  letter-spacing: 0.08em;
+}
+
+.td-reading {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--green);
+  text-shadow: 0 0 8px rgba(57,255,110,0.4);
+}
+
+.td-unit {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+.badge-ok { background: rgba(57,255,110,0.1); color: var(--green); border: 1px solid var(--green-dim); }
+.badge-fail { background: rgba(255,69,69,0.1); color: var(--red); border: 1px solid rgba(255,69,69,0.3); }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+.spinner {
+  width: 12px; height: 12px;
+  border: 2px solid rgba(0,0,0,0.3);
+  border-top-color: #000;
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+  display: inline-block;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+.pulsing { animation: pulse 1s ease infinite; }
+
+/* Error memory panel */
+.memory-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--amber);
+  padding: 14px 18px;
+  margin-bottom: 20px;
+}
+.memory-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  gap: 10px;
+}
+.memory-title {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  color: var(--amber);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.memory-clear {
+  background: transparent;
+  border: 1px solid var(--border2);
+  color: var(--muted);
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  padding: 3px 8px;
+  cursor: pointer;
+  letter-spacing: 0.05em;
+  transition: all 0.15s;
+}
+.memory-clear:hover { border-color: var(--red); color: var(--red); }
+.memory-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.memory-tag {
+  background: rgba(255,184,39,0.08);
+  border: 1px solid rgba(255,184,39,0.25);
+  color: var(--amber);
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  padding: 3px 10px;
+  letter-spacing: 0.05em;
+}
+.memory-empty {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.05em;
+}
+
+/* Rerecognize button on card */
+.card-reread {
+  position: absolute;
+  top: 6px; left: 6px;
+  background: rgba(0,0,0,0.75);
+  border: 1px solid var(--border2);
+  color: var(--green-dim);
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  padding: 3px 7px;
+  cursor: pointer;
+  letter-spacing: 0.05em;
+  transition: all 0.15s;
+  display: none;
+}
+.card-reread.visible { display: block; }
+.card-reread:hover { border-color: var(--green); color: var(--green); background: rgba(57,255,110,0.1); }
+
+/* Editable reading */
+.edit-input {
+  background: var(--bg);
+  border: 1px solid var(--green-dim);
+  color: var(--green);
+  font-family: 'Orbitron', sans-serif;
+  font-size: 15px;
+  font-weight: 900;
+  width: 110px;
+  padding: 4px 8px;
+  outline: none;
+  letter-spacing: 0.05em;
+  box-shadow: 0 0 8px rgba(57,255,110,0.15);
+}
+.edit-input:focus { border-color: var(--green); }
+
+.td-reading-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-edit {
+  background: transparent;
+  border: 1px solid var(--border2);
+  color: var(--muted);
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  padding: 3px 8px;
+  cursor: pointer;
+  letter-spacing: 0.05em;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+.btn-edit:hover { border-color: var(--amber); color: var(--amber); }
+.btn-edit.save { border-color: var(--green-dim); color: var(--green); }
+.btn-edit.save:hover { background: rgba(57,255,110,0.1); }
+
+.badge-manual {
+  display: inline-block;
+  padding: 2px 7px;
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  background: rgba(255,184,39,0.1);
+  color: var(--amber);
+  border: 1px solid rgba(255,184,39,0.3);
+}
+
+/* Card edit overlay */
+.card-edit-row {
+  display: none;
+  margin-top: 6px;
+  gap: 6px;
+  align-items: center;
+}
+.card-edit-row.visible { display: flex; }
+.card-edit-input {
+  flex: 1;
+  background: var(--bg);
+  border: 1px solid var(--green-dim);
+  color: var(--green);
+  font-family: 'Orbitron', sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 5px 8px;
+  outline: none;
+  min-width: 0;
+}
+.card-edit-input:focus { border-color: var(--green); }
+.card-btn-save {
+  background: var(--green);
+  border: none;
+  color: #000;
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 5px 10px;
+  cursor: pointer;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+.card-btn-save:hover { background: #fff; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="sys-label">⚡ Power Meter OCR System</div>
+    <h1>電錶度數辨識<small>ELECTRICITY METER READER → EXCEL</small></h1>
+  </header>
+
+  <!-- API Key -->
+  <div class="config-panel">
+    <span class="config-label">API KEY →</span>
+    <input type="password" class="config-input" id="apiKey" placeholder="sk-ant-api03-..." />
+    <span class="config-label" style="font-size:10px; color: var(--muted);">僅在本機使用，不會上傳</span>
+  </div>
+
+  <!-- Error Memory Panel -->
+  <div class="memory-panel" id="memoryPanel">
+    <div class="memory-header">
+      <span class="memory-title">⚠ 錯誤學習記憶（將自動帶入下次辨識）</span>
+      <button class="memory-clear" id="memoryClearBtn">清除記憶</button>
+    </div>
+    <div class="memory-list" id="memoryList">
+      <span class="memory-empty">尚無錯誤記錄 — 修改辨識結果後會自動學習</span>
+    </div>
+  </div>
+
+  <!-- Upload -->
+  <div class="upload-zone" id="uploadZone">
+    <input type="file" id="fileInput" accept="image/*" multiple />
+    <span class="upload-icon">⚡</span>
+    <div class="upload-title">上傳電錶照片</div>
+    <div class="upload-hint">點擊或拖放 ／ 支援多張 ／ 檔名將自動作為地點標籤</div>
+  </div>
+
+  <!-- Cards -->
+  <div class="cards-grid" id="cardsGrid"></div>
+
+  <!-- Progress -->
+  <div class="progress-row" id="progressRow">
+    <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+    <div class="progress-text" id="progressText">0 / 0</div>
+  </div>
+
+  <!-- Actions -->
+  <div class="actions">
+    <button class="btn btn-primary" id="readBtn" disabled>⚡ 開始辨識</button>
+    <button class="btn btn-export" id="exportBtn" disabled>↓ 匯出 Excel</button>
+    <button class="btn btn-clear" id="clearBtn">✕ 清除</button>
+  </div>
+
+  <!-- Results -->
+  <div class="results-wrap" id="resultsWrap">
+    <div class="section-head">
+      <span class="section-title">辨識結果</span>
+      <div class="section-line"></div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>地點 / 電錶標籤</th>
+          <th>度數讀值</th>
+          <th>單位</th>
+          <th>辨識日期</th>
+          <th>狀態</th>
+        </tr>
+      </thead>
+      <tbody id="resultsTbody"></tbody>
+    </table>
+  </div>
+
+</div>
+
+<script>
+const fileInput = document.getElementById('fileInput');
+const uploadZone = document.getElementById('uploadZone');
+const cardsGrid = document.getElementById('cardsGrid');
+const readBtn = document.getElementById('readBtn');
+const exportBtn = document.getElementById('exportBtn');
+const clearBtn = document.getElementById('clearBtn');
+const progressRow = document.getElementById('progressRow');
+const progressFill = document.getElementById('progressFill');
+const progressText = document.getElementById('progressText');
+const resultsWrap = document.getElementById('resultsWrap');
+const resultsTbody = document.getElementById('resultsTbody');
+const apiKeyInput = document.getElementById('apiKey');
+
+let files = [];
+let results = [];
+
+// Drag & drop
+uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('over'); });
+uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('over'));
+uploadZone.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadZone.classList.remove('over');
+  addFiles(Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/')));
+});
+fileInput.addEventListener('change', () => { addFiles(Array.from(fileInput.files)); fileInput.value = ''; });
+
+function getLocation(filename) {
+  // Strip extension
+  return filename.replace(/\.[^.]+$/, '');
+}
+
+function addFiles(newFiles) {
+  newFiles.forEach(f => {
+    if (!files.find(x => x.name === f.name && x.size === f.size)) files.push(f);
+  });
+  renderCards();
+  updateBtns();
+}
+
+function renderCards() {
+  cardsGrid.innerHTML = '';
+  files.forEach((f, i) => {
+    const url = URL.createObjectURL(f);
+    const loc = getLocation(f.name);
+    const div = document.createElement('div');
+    div.className = 'meter-card';
+    div.id = `card-${i}`;
+    div.innerHTML = `
+      <img src="${url}" alt="${f.name}" />
+      <button class="card-remove" data-i="${i}">×</button>
+      <button class="card-reread" id="card-reread-${i}" data-i="${i}">↺ 重新辨識</button>
+      <div class="card-overlay">
+        <div class="card-location">${loc}</div>
+        <div class="card-reading pending" id="reading-${i}">等待辨識</div>
+        <div class="card-status" id="cstatus-${i}">PENDING</div>
+        <div class="card-edit-row" id="card-edit-row-${i}">
+          <input class="card-edit-input" id="card-edit-input-${i}" type="number" placeholder="輸入度數" />
+          <button class="card-btn-save" data-i="${i}">確認</button>
+        </div>
+      </div>`;
+    cardsGrid.appendChild(div);
+  });
+  cardsGrid.querySelectorAll('.card-remove').forEach(btn => {
+    btn.addEventListener('click', () => {
+      files.splice(parseInt(btn.dataset.i), 1);
+      renderCards(); updateBtns();
+    });
+  });
+  cardsGrid.querySelectorAll('.card-btn-save').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const i = parseInt(btn.dataset.i);
+      const input = document.getElementById(`card-edit-input-${i}`);
+      const val = parseFloat(input.value);
+      if (isNaN(val)) { input.style.borderColor = 'var(--red)'; return; }
+      applyManualEdit(i, val);
+    });
+  });
+  cardsGrid.querySelectorAll('.card-reread').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const i = parseInt(btn.dataset.i);
+      rereadSingle(i);
+    });
+  });
+}
+
+function updateBtns() {
+  readBtn.disabled = files.length === 0;
+  exportBtn.disabled = results.length === 0;
+}
+
+clearBtn.addEventListener('click', () => {
+  files = []; results = [];
+  cardsGrid.innerHTML = '';
+  resultsTbody.innerHTML = '';
+  resultsWrap.style.display = 'none';
+  progressRow.style.display = 'none';
+  updateBtns();
+});
+
+readBtn.addEventListener('click', async () => {
+  const apiKey = apiKeyInput.value.trim();
+  if (!apiKey) { alert('請先輸入 Anthropic API Key'); return; }
+
+  results = [];
+  resultsTbody.innerHTML = '';
+  resultsWrap.style.display = 'none';
+  progressRow.style.display = 'flex';
+  readBtn.disabled = true;
+  readBtn.innerHTML = `<span class="spinner"></span> 辨識中...`;
+
+  const today = new Date().toLocaleDateString('zh-TW');
+
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    const loc = getLocation(f.name);
+    progressFill.style.width = Math.round((i / files.length) * 100) + '%';
+    progressText.textContent = `${i + 1} / ${files.length}`;
+
+    const card = document.getElementById(`card-${i}`);
+    const readingEl = document.getElementById(`reading-${i}`);
+    const statusEl = document.getElementById(`cstatus-${i}`);
+
+    if (card) card.className = 'meter-card processing';
+    if (readingEl) { readingEl.className = 'card-reading pulsing'; readingEl.textContent = '⏳'; }
+    if (statusEl) { statusEl.className = 'card-status proc'; statusEl.textContent = 'READING...'; }
+
+    let reading = null, ok = false, errMsg = '';
+
+    try {
+      const b64 = await toBase64(f);
+      const mediaType = f.type || 'image/jpeg';
+
+      const resp = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true'
+        },
+        body: JSON.stringify({
+          model: 'claude-sonnet-4-20250514',
+          max_tokens: 200,
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'image', source: { type: 'base64', media_type: mediaType, data: b64 } },
+              { type: 'text', text: buildPrompt() }
+            ]
+          }]
+        })
+      });
+
+      const data = await resp.json();
+      if (data.error) throw new Error(data.error.message);
+      const raw = data.content?.[0]?.text?.trim() || 'ERROR';
+      if (raw === 'ERROR') throw new Error('無法辨識度數');
+      reading = parseFloat(raw.replace(/[^0-9.]/g, ''));
+      if (isNaN(reading)) throw new Error('辨識結果非數字：' + raw);
+      ok = true;
+
+      if (card) card.className = 'meter-card done';
+      if (readingEl) { readingEl.className = 'card-reading'; readingEl.textContent = reading; }
+      if (statusEl) { statusEl.className = 'card-status ok'; statusEl.textContent = 'OK · 點擊度數可修改'; }
+      showCardEdit(i, reading);
+
+    } catch (err) {
+      errMsg = err.message;
+      if (card) card.className = 'meter-card error';
+      if (readingEl) { readingEl.className = 'card-reading err'; readingEl.textContent = '辨識失敗'; }
+      if (statusEl) { statusEl.className = 'card-status fail'; statusEl.textContent = 'FAIL · 請手動輸入'; }
+      showCardEdit(i, null);
+    }
+    results.push({ index: i + 1, location: loc, reading, ok, errMsg, date: today, manual: false });
+
+    // Add table row with editable reading
+    const tr = document.createElement('tr');
+    tr.id = `row-${i}`;
+    tr.innerHTML = `
+      <td style="font-family:'Share Tech Mono',monospace;color:var(--muted)">${i + 1}</td>
+      <td class="td-location">${loc}</td>
+      <td><div class="td-reading-wrap">
+        <span class="td-reading" id="td-reading-${i}">${ok ? reading : '<span style="color:var(--red);font-size:12px">—</span>'}</span>
+        <button class="btn-edit" id="btn-edit-${i}" data-i="${i}">${ok ? '✎ 修改' : '✎ 輸入'}</button>
+      </div></td>
+      <td class="td-unit">kWh</td>
+      <td style="font-family:'Share Tech Mono',monospace;font-size:11px;color:var(--muted)">${today}</td>
+      <td id="td-status-${i}">${ok ? '<span class="badge badge-ok">OK</span>' : '<span class="badge badge-fail">FAIL</span>'}</td>
+    `;
+    resultsTbody.appendChild(tr);
+    document.getElementById(`btn-edit-${i}`).addEventListener('click', () => startTableEdit(i));
+  }
+
+  progressFill.style.width = '100%';
+  progressText.textContent = `完成 ${files.length} / ${files.length}`;
+  readBtn.innerHTML = '⚡ 開始辨識';
+  readBtn.disabled = false;
+  exportBtn.disabled = false;
+  resultsWrap.style.display = 'block';
+});
+
+exportBtn.addEventListener('click', () => {
+  if (!results.length) return;
+
+  const rows = [['序號', '地點/電錶標籤', '度數 (kWh)', '辨識日期', '狀態', '備註']];
+  results.forEach(r => {
+    rows.push([
+      r.index,
+      r.location,
+      r.reading != null ? r.reading : '',
+      r.date,
+      r.manual ? '手動修改' : (r.ok ? '成功' : '失敗'),
+      r.manual ? `AI辨識後手動更正` : (r.ok ? '' : r.errMsg)
+    ]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [{ wch: 6 }, { wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 30 }];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '電錶度數記錄');
+  const dateStr = new Date().toLocaleDateString('zh-TW').replace(/\//g, '-');
+  XLSX.writeFile(wb, `電錶度數_${dateStr}.xlsx`);
+});
+
+// ── Error Memory ──────────────────────────────────────────
+// Each entry: { aiRead: number, correct: number, diff: string }
+let errorMemory = JSON.parse(localStorage.getItem('meterErrorMemory') || '[]');
+
+function saveMemory() {
+  localStorage.setItem('meterErrorMemory', JSON.stringify(errorMemory));
+  renderMemoryPanel();
+}
+
+function recordError(aiRead, correct) {
+  if (aiRead == null || correct == null || aiRead === correct) return;
+  // Analyse digit-level difference
+  const aiStr = String(Math.round(aiRead));
+  const correctStr = String(Math.round(correct));
+  let diffNote = `AI讀成 ${aiStr}，正確是 ${correctStr}`;
+
+  // Find digit differences
+  if (aiStr.length === correctStr.length) {
+    for (let k = 0; k < aiStr.length; k++) {
+      if (aiStr[k] !== correctStr[k]) {
+        diffNote = `將「${correctStr[k]}」誤認成「${aiStr[k]}」（第${k+1}位數）`;
+        break;
+      }
+    }
+  }
+
+  // Avoid exact duplicates
+  const exists = errorMemory.find(e => e.aiRead === aiRead && e.correct === correct);
+  if (!exists) {
+    errorMemory.unshift({ aiRead, correct, diff: diffNote, time: new Date().toLocaleString('zh-TW') });
+    if (errorMemory.length > 20) errorMemory = errorMemory.slice(0, 20); // cap at 20
+    saveMemory();
+  }
+}
+
+function renderMemoryPanel() {
+  const list = document.getElementById('memoryList');
+  if (!list) return;
+  if (errorMemory.length === 0) {
+    list.innerHTML = '<span class="memory-empty">尚無錯誤記錄 — 修改辨識結果後會自動學習</span>';
+  } else {
+    list.innerHTML = errorMemory.map(e =>
+      `<span class="memory-tag" title="${e.time}">⚠ ${e.diff}</span>`
+    ).join('');
+  }
+}
+
+function buildPrompt() {
+  let base = `這是一張電錶（瓦時計/電度表）的照片。
+請辨識電錶顯示窗口中的度數讀值（kWh）。
+規則：
+1. 只讀取主顯示窗口的數字（通常是黑底白字或滾輪式數字）
+2. 若最後一位數字為紅色、或有小數點框格，請排除該位數
+3. 只回傳純數字，不要有單位或任何說明
+4. 例如顯示「26699」就回傳：26699
+5. 若無法辨識請回傳：ERROR`;
+
+  if (errorMemory.length > 0) {
+    const notes = [...new Set(errorMemory.map(e => e.diff))].slice(0, 5);
+    base += `\n\n⚠ 過去曾發生的辨識錯誤（請特別注意避免）：\n` + notes.map(n => `- ${n}`).join('\n');
+  }
+  return base;
+}
+
+document.getElementById('memoryClearBtn').addEventListener('click', () => {
+  if (confirm('確定要清除所有錯誤記憶嗎？')) {
+    errorMemory = [];
+    saveMemory();
+  }
+});
+
+// Init memory panel
+renderMemoryPanel();
+
+// ── Single reread ─────────────────────────────────────────
+async function rereadSingle(i) {
+  const apiKey = apiKeyInput.value.trim();
+  if (!apiKey) { alert('請先輸入 Anthropic API Key'); return; }
+  const f = files[i];
+  if (!f) return;
+
+  const card = document.getElementById(`card-${i}`);
+  const readingEl = document.getElementById(`reading-${i}`);
+  const statusEl = document.getElementById(`cstatus-${i}`);
+  const rereadBtn = document.getElementById(`card-reread-${i}`);
+
+  if (card) card.className = 'meter-card processing';
+  if (readingEl) { readingEl.className = 'card-reading pulsing'; readingEl.textContent = '⏳'; }
+  if (statusEl) { statusEl.className = 'card-status proc'; statusEl.textContent = 'RE-READING...'; }
+  if (rereadBtn) rereadBtn.textContent = '...';
+
+  let reading = null, ok = false, errMsg = '';
+
+  try {
+    const b64 = await toBase64(f);
+    const mediaType = f.type || 'image/jpeg';
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 200,
+        messages: [{ role: 'user', content: [
+          { type: 'image', source: { type: 'base64', media_type: mediaType, data: b64 } },
+          { type: 'text', text: buildPrompt() }
+        ]}]
+      })
+    });
+    const data = await resp.json();
+    if (data.error) throw new Error(data.error.message);
+    const raw = data.content?.[0]?.text?.trim() || 'ERROR';
+    if (raw === 'ERROR') throw new Error('無法辨識度數');
+    reading = parseFloat(raw.replace(/[^0-9.]/g, ''));
+    if (isNaN(reading)) throw new Error('辨識結果非數字：' + raw);
+    ok = true;
+
+    if (card) { card.className = 'meter-card done'; card.style.borderColor = ''; }
+    if (readingEl) { readingEl.className = 'card-reading'; readingEl.textContent = reading; }
+    if (statusEl) { statusEl.className = 'card-status ok'; statusEl.textContent = 'OK · 重新辨識完成'; statusEl.style.color = ''; }
+    showCardEdit(i, reading);
+
+  } catch (err) {
+    errMsg = err.message;
+    if (card) card.className = 'meter-card error';
+    if (readingEl) { readingEl.className = 'card-reading err'; readingEl.textContent = '辨識失敗'; }
+    if (statusEl) { statusEl.className = 'card-status fail'; statusEl.textContent = 'FAIL · 請手動輸入'; }
+    showCardEdit(i, null);
+  }
+
+  if (rereadBtn) rereadBtn.textContent = '↺ 重新辨識';
+
+  // Update results array
+  if (i < results.length) {
+    results[i].reading = reading;
+    results[i].ok = ok;
+    results[i].errMsg = errMsg;
+    results[i].manual = false;
+  }
+
+  // Update table row
+  const tdReading = document.getElementById(`td-reading-${i}`);
+  const tdStatus = document.getElementById(`td-status-${i}`);
+  const btnEdit = document.getElementById(`btn-edit-${i}`);
+  if (tdReading) { tdReading.className = 'td-reading'; tdReading.style.color = ''; tdReading.textContent = ok ? reading : '—'; }
+  if (tdStatus) tdStatus.innerHTML = ok ? '<span class="badge badge-ok">OK</span>' : '<span class="badge badge-fail">FAIL</span>';
+  if (btnEdit) { btnEdit.textContent = ok ? '✎ 修改' : '✎ 輸入'; btnEdit.classList.remove('save'); btnEdit.onclick = () => startTableEdit(i); }
+}
+
+// ── Show card edit ────────────────────────────────────────
+function showCardEdit(i, currentVal) {
+  const row = document.getElementById(`card-edit-row-${i}`);
+  const input = document.getElementById(`card-edit-input-${i}`);
+  const rereadBtn = document.getElementById(`card-reread-${i}`);
+  if (!row) return;
+  row.classList.add('visible');
+  if (rereadBtn) rereadBtn.classList.add('visible');
+  if (currentVal != null) input.value = currentVal;
+}
+
+// ── Apply manual edit ─────────────────────────────────────
+function applyManualEdit(i, val) {
+  if (i < 0 || i >= results.length) return;
+
+  // Record error before overwriting
+  const prevReading = results[i].reading;
+  if (!results[i].manual && results[i].ok && prevReading !== val) {
+    recordError(prevReading, val);
+  }
+
+  results[i].reading = val;
+  results[i].ok = true;
+  results[i].manual = true;
+
+  const readingEl = document.getElementById(`reading-${i}`);
+  const statusEl = document.getElementById(`cstatus-${i}`);
+  const card = document.getElementById(`card-${i}`);
+  const input = document.getElementById(`card-edit-input-${i}`);
+  if (readingEl) { readingEl.className = 'card-reading'; readingEl.textContent = val; }
+  if (statusEl) { statusEl.className = 'card-status'; statusEl.textContent = '✎ 已手動修改'; statusEl.style.color = 'var(--amber)'; }
+  if (card) { card.className = 'meter-card done'; card.style.borderColor = 'var(--amber)'; }
+  if (input) input.style.borderColor = 'var(--green-dim)';
+
+  const tdReading = document.getElementById(`td-reading-${i}`);
+  const tdStatus = document.getElementById(`td-status-${i}`);
+  const btnEdit = document.getElementById(`btn-edit-${i}`);
+  if (tdReading) { tdReading.className = 'td-reading'; tdReading.style.color = 'var(--amber)'; tdReading.textContent = val; }
+  if (tdStatus) tdStatus.innerHTML = '<span class="badge badge-manual">手動</span>';
+  if (btnEdit) { btnEdit.textContent = '✎ 修改'; btnEdit.classList.remove('save'); }
+
+  exportBtn.disabled = false;
+}
+
+// ── Table inline edit ─────────────────────────────────────
+function startTableEdit(i) {
+  const tdReading = document.getElementById(`td-reading-${i}`);
+  const btnEdit = document.getElementById(`btn-edit-${i}`);
+  if (!tdReading || !btnEdit) return;
+
+  const current = results[i]?.reading ?? '';
+  const wrap = tdReading.closest('.td-reading-wrap');
+
+  tdReading.style.display = 'none';
+  const existing = wrap.querySelector('.edit-input');
+  if (existing) { existing.focus(); return; }
+
+  const inp = document.createElement('input');
+  inp.type = 'number';
+  inp.className = 'edit-input';
+  inp.value = current;
+  inp.placeholder = '輸入度數';
+  wrap.insertBefore(inp, tdReading);
+  inp.focus();
+
+  btnEdit.textContent = '✔ 確認';
+  btnEdit.classList.add('save');
+
+  const commit = () => {
+    const val = parseFloat(inp.value);
+    if (!isNaN(val)) {
+      applyManualEdit(i, val);
+      const cardInput = document.getElementById(`card-edit-input-${i}`);
+      if (cardInput) cardInput.value = val;
+    }
+    inp.remove();
+    tdReading.style.display = '';
+    btnEdit.textContent = '✎ 修改';
+    btnEdit.classList.remove('save');
+    btnEdit.onclick = () => startTableEdit(i);
+  };
+
+  btnEdit.onclick = commit;
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter') commit();
+    if (e.key === 'Escape') {
+      inp.remove(); tdReading.style.display = '';
+      btnEdit.textContent = '✎ 修改'; btnEdit.classList.remove('save');
+      btnEdit.onclick = () => startTableEdit(i);
+    }
+  });
+}
+
+function toBase64(file) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result.split(',')[1]);
+    r.onerror = rej;
+    r.readAsDataURL(file);
+  });
+}
+</script>
+</body>
+</html>
